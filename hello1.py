@@ -41,6 +41,7 @@ tools = [
     },
 ]
 
+
 def main():
     inputs = []
     index = 0
@@ -58,13 +59,19 @@ def main():
             }
         )
         index += 1
-        res = client.responses.create(
+        with client.responses.stream(
             model="deepseek-flash",
             input=inputs,
             reasoning={"effort": "none"},
             tools=tools,
-        )
-        print(res)
+        ) as stream:
+            for ev in stream:
+                if ev.type == "response.output_text.delta":
+                    print(ev.delta, end="")
+
+        print()
+        res = stream.get_final_response()
+
         inputs.extend(res.output)
 
 
