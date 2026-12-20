@@ -5,8 +5,10 @@ import time
 import requests
 from dotenv import load_dotenv
 from openai import OpenAI
+
 raw_print = print
 from rich import print
+from rich.text import Text
 
 load_dotenv(override=True)
 
@@ -101,7 +103,12 @@ def main():
                             result = json.dumps(result)
                     except Exception as e:
                         result = f"TOOL {item.name} EXECUTION FAILED: {str(e)[:100]}"
-                raw_print(f"[bold yellow]Tool {item.name} called with result:[/bold yellow] {result}")
+                print(
+                    Text.assemble(
+                        (f"Tool {item.name} called with result: ", "bold yellow"),
+                        str(result),
+                    )
+                )
                 inputs.append(
                     {
                         "type": "function_call_output",
