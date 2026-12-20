@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import time
+from typing import Literal, TypedDict
 
 import requests
 from dotenv import load_dotenv
@@ -16,8 +17,9 @@ load_dotenv(override=True)
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
 
 TEST_INPUTS = [
-    "Check pwd",
-    "Write a script hello_world.py, let it prints hello world, then run it",
+    # "Check pwd",
+    "在/Users/xyc/work/learn-agent/agent-playground下创建python项目，内容是一个flask server, 一个route，返回hello world, 端口5000。跑起来它"
+    # "Write a script hello_world.py, let it prints hello world, then run it",
     # "Who are you? In detail, please.",
     # "Write a 500-word history of Python in English.",
     # "What is my horoscope? I am an Aquarius.",
@@ -26,8 +28,17 @@ TEST_INPUTS = [
 ]
 
 
-def get_horoscope(sign: str):
-    return f"{sign}: Next Tuesday you will befriend a baby otter."
+class Todo(TypedDict):
+    status: Literal["pending", "doing", "done"]
+    content: str
+
+
+STATE = {"todos": []}
+
+
+def update_todos(todos: list[Todo]):
+    STATE["todos"] = todos
+    print("Updated todos", todos)
 
 
 BASH_TOOL = {
@@ -68,10 +79,41 @@ def bash(command: str) -> dict:
     }
 
 
-tools = [BASH_TOOL]
+tools = [
+    BASH_TOOL,
+    {
+        "type": "function",
+        "name": "update_todos",
+        "description": (
+            "A tool updating todos for Plan and Execution in Coding Agent."
+            "Update todos when you create a plan, or when you have new progress, or when you want to change you plan, or you just finished your plan. When you finished, set to []"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "todos": {
+                    "type": "array",
+                    "description": "The full task list. Pass [] to clear it.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "status": {"type": "string", "enum": ["pending", "doing", "done"]},
+                            "content": {"type": "string"},
+                        },
+                        "required": ["status", "content"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["todos"],
+            "additionalProperties": False,
+        },
+        "strict": True,
+    },
+]
 
 
-tool_map = {"bash": bash}
+tool_map = {"bash": bash, "update_todos": update_todos}
 
 
 def main():
@@ -96,7 +138,8 @@ def main():
             with client.responses.stream(
                 model="deepseek-flash",
                 input=inputs,
-                reasoning={"effort": "none"},
+                instructions="你是一个Coding Agent. 注意，你只能在/Users/xyc/work/learn-agent/agent-playground下读写文件，但是你可以使用全局的cli，例如python，uv。当你进行多步操作的时候，使用update_plan声明和更新你的计划",
+                reasoning={"effort": "low"},
                 tools=tools,
             ) as stream:
                 for ev in stream:
