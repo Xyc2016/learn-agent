@@ -5,6 +5,7 @@ import time
 import requests
 from dotenv import load_dotenv
 from openai import OpenAI
+raw_print = print
 from rich import print
 
 load_dotenv(override=True)
@@ -12,12 +13,16 @@ load_dotenv(override=True)
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
 
 TEST_INPUTS = [
-    "Who are you? In detail, please.",
+    # "Who are you? In detail, please.",
     # "Write a 500-word history of Python in English.",
-    # "What is my horoscope? I am an Aquarius.",
-    "I am tom.",
-    "Who am I?",
+    "What is my horoscope? I am an Aquarius.",
+    # "I am tom.",
+    # "Who am I?",
 ]
+
+
+def get_horoscope(sign: str):
+    return f"{sign}: Next Tuesday you will befriend a baby otter."
 
 
 client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url="https://api.deepseek.com/v1")
@@ -42,6 +47,9 @@ tools = [
 ]
 
 
+tool_map = {"get_horoscope": get_horoscope}
+
+
 def main():
     inputs = []
     index = 0
@@ -59,20 +67,48 @@ def main():
             }
         )
         index += 1
-        with client.responses.stream(
-            model="deepseek-flash",
-            input=inputs,
-            reasoning={"effort": "none"},
-            tools=tools,
-        ) as stream:
-            for ev in stream:
-                if ev.type == "response.output_text.delta":
-                    print(ev.delta, end="")
 
-        print()
-        res = stream.get_final_response()
+        while True:
+            with client.responses.stream(
+                model="deepseek-flash",
+                input=inputs,
+                reasoning={"effort": "none"},
+                tools=tools,
+            ) as stream:
+                for ev in stream:
+                    if ev.type == "response.output_text.delta":
+                        raw_print(ev.delta, end="", flush=True)
 
-        inputs.extend(res.output)
+                print()
+                res = stream.get_final_response()
+
+            inputs.extend(res.output)
+
+            fn_calls = [item for item in res.output if item.type == "function_call"]
+            if not fn_calls:
+                break
+
+            for item in fn_calls:
+                if item.name not in tool_map:
+                    result = f"TOOL {item.name} not exists"
+                else:
+                    fn = tool_map[item.name]
+                    try:
+                        result = fn(
+                            **json.loads(item.arguments),
+                        )
+                        if not isinstance(result, str):
+                            result = json.dumps(result)
+                    except Exception as e:
+                        result = f"TOOL {item.name} EXECUTION FAILED: {str(e)[:100]}"
+                raw_print(f"[bold yellow]Tool {item.name} called with result:[/bold yellow] {result}")
+                inputs.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": item.call_id,
+                        "output": result,
+                    }
+                )
 
 
 if __name__ == "__main__":
