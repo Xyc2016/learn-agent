@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import time
 
 import requests
@@ -15,9 +16,11 @@ load_dotenv(override=True)
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
 
 TEST_INPUTS = [
+    "Check pwd",
+    "Write a script hello_world.py, let it prints hello world, then run it",
     # "Who are you? In detail, please.",
     # "Write a 500-word history of Python in English.",
-    "What is my horoscope? I am an Aquarius.",
+    # "What is my horoscope? I am an Aquarius.",
     # "I am tom.",
     # "Who am I?",
 ]
@@ -27,29 +30,48 @@ def get_horoscope(sign: str):
     return f"{sign}: Next Tuesday you will befriend a baby otter."
 
 
-client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url="https://api.deepseek.com/v1")
-tools = [
-    {
-        "type": "function",
-        "name": "get_horoscope",
-        "strict": True,
-        "description": "Get today's horoscope for an astrological sign.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "sign": {
-                    "type": "string",
-                    "description": "An astrological sign like Taurus or Aquarius",
-                },
-            },
-            "required": ["sign"],
-            "additionalProperties": False,
-        },
+BASH_TOOL = {
+    "type": "function",
+    "name": "bash",
+    "description": (
+        "Execute a Bash command and return its stdout, stderr and exit code. "
+        "Use this tool to inspect files, create files, run scripts, "
+        "and verify execution results. "
+        "Each invocation runs in a new shell. "
+        "Shell state does not persist between invocations."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"command": {"type": "string", "description": "The Bash command to execute."}},
+        "required": ["command"],
+        "additionalProperties": False,
     },
-]
+    "strict": True,
+}
+
+client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url="https://api.deepseek.com/v1")
 
 
-tool_map = {"get_horoscope": get_horoscope}
+def bash(command: str) -> dict:
+    print(f"RUNNING cmd {command}")
+    result = subprocess.run(
+        ["bash", "-c", command],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    return {
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+        "exit_code": result.returncode,
+    }
+
+
+tools = [BASH_TOOL]
+
+
+tool_map = {"bash": bash}
 
 
 def main():
